@@ -63,31 +63,55 @@ impl Node {
     }
 }
 
-fn get_next(out: &File, start: u8, start_addr: usize, hand: &mut Vec<Cards>, is_necro: bool, progress: &Arc<Mutex<u64>>) -> Result<(Vec<(usize, Node)>, usize), String> {
+fn get_node(out: &File, addr: usize, hand: &Vec<Cards>, is_necro: bool, progress: &Arc<Mutex<u64>>, i: u8) -> Result<(usize, usize, Node), String> {
+    let card = Cards::try_from(i)?;
+    let hand_clone = [
+        hand.clone(),
+        vec![card]
+    ].concat();
+    let mut curr_addr = addr;
+    let node = if hand_clone.len() < HAND_SIZE {
+        let (next, new_addr) = get_next(out, i + 1, curr_addr, &hand_clone, is_necro || card == Cards::FR28, progress)?;
+        curr_addr = new_addr;
+        Node::new(Some(card), next)
+    } else if is_necro && hand_clone.len() <= HAND_SIZE {
+        // Necromancer present -> choose from all
+        let next = (0..ALL_CARDS.len() as u8)
+            .map(|i| Cards::try_from(i).map(|c| (i, c)))
+            .collect::<Result<Vec<_>, String>>()
+            .and_then(|next| {
+                next.iter()
+                    .filter(|(_, c)| !hand_clone.contains(c))
+                    .map(|(i, c)| {
+                        get_node(out, curr_addr, &[hand_clone.clone(), vec![*c]].concat(), is_necro, progress, *i)
+                    })
+                    .collect::<Result<Vec<_>, String>>()
+            })?;
+        curr_addr = next.last().map(|(addr, _, _)| *addr).unwrap_or(curr_addr);
+        Node::new(Some(card), next.into_iter().map(|(_, node_addr, node)| (node_addr, node)).collect::<Vec<_>>())
+    } else {
+        // leaf
+        let mut final_hand = Hand::new(&hand_clone);
+        let actions = final_hand.suggest_actions();
+        let (score, _details) = final_hand.score(actions);
+
+        let mut p = progress.lock().map_err(|e| e.to_string())?;
+        *p += 1u64;
+
+        Node::new_leaf(card, score as f32)
+    };
+    let node_addr = curr_addr;
+    curr_addr += out.write_offset(&node.as_bytes(), curr_addr as u64).map_err(|e| e.to_string())?;
+    Ok::<(usize, usize, Node), String>((curr_addr, node_addr, node))
+}
+
+fn get_next(out: &File, start: u8, start_addr: usize, hand: &Vec<Cards>, is_necro: bool, progress: &Arc<Mutex<u64>>) -> Result<(Vec<(usize, Node)>, usize), String> {
     let end = (ALL_CARDS.len() - HAND_SIZE + hand.len()) as u8;
     let mut curr_addr = start_addr;
     Ok(((start..end).map(|i| {
-        let card = Cards::try_from(i)?;
-        hand.push(card);
-        let node = if (!is_necro && hand.len() < HAND_SIZE) || (is_necro && hand.len() < HAND_SIZE + 1) {
-            let (next, new_addr) = get_next(out, i + 1, curr_addr, hand, is_necro || card == Cards::FR28, progress)?;
-            curr_addr = new_addr;
-            Node::new(Some(card), next)
-        } else {
-            // leaf
-            let mut final_hand = Hand::new(hand);
-            let actions = final_hand.suggest_actions();
-            let (score, _details) = final_hand.score(actions);
-
-            let mut p = progress.lock().map_err(|e| e.to_string())?;
-            *p += 1u64;
-
-            Node::new_leaf(card, score as f32)
-        };
-        hand.pop();
-        let addr = curr_addr;
-        curr_addr += out.write_offset(&node.as_bytes(), curr_addr as u64).map_err(|e| e.to_string())?;
-        Ok::<(usize, Node), String>((addr, node))
+        let node = get_node(out, curr_addr, hand, is_necro, progress, i);
+        curr_addr = *node.as_ref().map(|(addr, _, _)| addr).unwrap_or(&curr_addr);
+        node.map(|(_, node_addr, node)| (node_addr, node))
     }).collect::<Result<Vec<_>, String>>()?, curr_addr))
 }
 
