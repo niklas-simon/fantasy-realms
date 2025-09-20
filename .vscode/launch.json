@@ -7,15 +7,15 @@
         {
             "type": "lldb",
             "request": "launch",
-            "name": "Debug executable 'fantasy-realms'",
+            "name": "Debug solver",
             "cargo": {
                 "args": [
                     "build",
-                    "--bin=fantasy-realms",
+                    "--bin=solver",
                     "--package=fantasy-realms"
                 ],
                 "filter": {
-                    "name": "fantasy-realms",
+                    "name": "solver",
                     "kind": "bin"
                 }
             },
@@ -25,16 +25,15 @@
         {
             "type": "lldb",
             "request": "launch",
-            "name": "Debug unit tests in executable 'fantasy-realms'",
+            "name": "Debug api",
             "cargo": {
                 "args": [
-                    "test",
-                    "--no-run",
-                    "--bin=fantasy-realms",
+                    "build",
+                    "--bin=api",
                     "--package=fantasy-realms"
                 ],
                 "filter": {
-                    "name": "fantasy-realms",
+                    "name": "api",
                     "kind": "bin"
                 }
             },

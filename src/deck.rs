@@ -1,5 +1,5 @@
 use core::fmt;
-use std::{collections::HashSet, fmt::{Display, Formatter}};
+use std::{collections::HashSet, fmt::{Debug, Display, Formatter}};
 
 use rocket::serde::Serialize;
 
@@ -317,9 +317,9 @@ impl TryFrom<u8> for Cards {
     type Error = String;
 }
 
-impl Into<u8> for Cards {
-    fn into(self) -> u8 {
-        self as u8
+impl From<Cards> for u8 {    
+    fn from(value: Cards) -> Self {
+        value as u8
     }
 }
 
@@ -385,6 +385,66 @@ impl Display for Cards {
             Cards::FR51 => write!(f, "FR51"),
             Cards::FR52 => write!(f, "FR52"),
             Cards::FR53 => write!(f, "FR53")
+        }
+    }
+}
+
+impl Debug for Cards {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        match self {
+            Cards::FR01 => write!(f, "FR01 (Mountain)"),
+            Cards::FR02 => write!(f, "FR02 (Cavern)"),
+            Cards::FR03 => write!(f, "FR03 (Bell Tower)"),
+            Cards::FR04 => write!(f, "FR04 (Forest)"),
+            Cards::FR05 => write!(f, "FR05 (Earth Elemental)"),
+            Cards::FR06 => write!(f, "FR06 (Fountain of Life)"),
+            Cards::FR07 => write!(f, "FR07 (Swamp)"),
+            Cards::FR08 => write!(f, "FR08 (Great Flood)"),
+            Cards::FR09 => write!(f, "FR09 (Island)"),
+            Cards::FR10 => write!(f, "FR10 (Water Elemental)"),
+            Cards::FR11 => write!(f, "FR11 (Rainstorm)"),
+            Cards::FR12 => write!(f, "FR12 (Blizzard)"),
+            Cards::FR13 => write!(f, "FR13 (Smoke)"),
+            Cards::FR14 => write!(f, "FR14 (Whirlwind)"),
+            Cards::FR15 => write!(f, "FR15 (Air Elemental)"),
+            Cards::FR16 => write!(f, "FR16 (Wildfire)"),
+            Cards::FR17 => write!(f, "FR17 (Candle)"),
+            Cards::FR18 => write!(f, "FR18 (Forge)"),
+            Cards::FR19 => write!(f, "FR19 (Lightning)"),
+            Cards::FR20 => write!(f, "FR20 (Fire Elemental)"),
+            Cards::FR21 => write!(f, "FR21 (Knights)"),
+            Cards::FR22 => write!(f, "FR22 (Elven Archers)"),
+            Cards::FR23 => write!(f, "FR23 (Light Cavalry)"),
+            Cards::FR24 => write!(f, "FR24 (Dwarvish Infantry)"),
+            Cards::FR25 => write!(f, "FR25 (Rangers)"),
+            Cards::FR26 => write!(f, "FR26 (Collector)"),
+            Cards::FR27 => write!(f, "FR27 (Beastmaster)"),
+            Cards::FR28 => write!(f, "FR28 (Necromancer)"),
+            Cards::FR29 => write!(f, "FR29 (Warlock Lord)"),
+            Cards::FR30 => write!(f, "FR30 (Enchantress)"),
+            Cards::FR31 => write!(f, "FR31 (King)"),
+            Cards::FR32 => write!(f, "FR32 (Queen)"),
+            Cards::FR33 => write!(f, "FR33 (Princess)"),
+            Cards::FR34 => write!(f, "FR34 (Warlord)"),
+            Cards::FR35 => write!(f, "FR35 (Empress)"),
+            Cards::FR36 => write!(f, "FR36 (Unicorn)"),
+            Cards::FR37 => write!(f, "FR37 (Basilisk)"),
+            Cards::FR38 => write!(f, "FR38 (Warhorse)"),
+            Cards::FR39 => write!(f, "FR39 (Dragon)"),
+            Cards::FR40 => write!(f, "FR40 (Hydra)"),
+            Cards::FR41 => write!(f, "FR41 (Warship)"),
+            Cards::FR42 => write!(f, "FR42 (Magic Wand)"),
+            Cards::FR43 => write!(f, "FR43 (Sword of Keth)"),
+            Cards::FR44 => write!(f, "FR44 (Elven Longbow)"),
+            Cards::FR45 => write!(f, "FR45 (War Dirigible)"),
+            Cards::FR46 => write!(f, "FR46 (Shield of Keth)"),
+            Cards::FR47 => write!(f, "FR47 (Gem of Order)"),
+            Cards::FR48 => write!(f, "FR48 (World Tree)"),
+            Cards::FR49 => write!(f, "FR49 (Book of Changes)"),
+            Cards::FR50 => write!(f, "FR50 (Protection Rune)"),
+            Cards::FR51 => write!(f, "FR51 (Shapeshifter)"),
+            Cards::FR52 => write!(f, "FR52 (Mirage)"),
+            Cards::FR53 => write!(f, "FR53 (Doppelgänger)")
         }
     }
 }
@@ -1163,7 +1223,7 @@ impl Card {
                 let mut strengths: Vec<i32> = hand.non_blanked_cards().into_iter()
                     .map(|card| card.strength).collect();
                 let mut streaks: Vec<i32> = vec![];
-                while strengths.len() > 0 {
+                while !strengths.is_empty() {
                     let mut streak: i32 = 0;
                     let mut i = *strengths.iter().min().unwrap_or(&0);
                     while let Some(found) = strengths.iter().position(|s| *s == i) {
@@ -1306,7 +1366,7 @@ impl Card {
             Cards::FR53 => {
                 hand.cards.iter()
                     .find(|c| c.name == self.name && c.id != self.id)
-                    .map_or(false, |c| c.blanks(card, hand, Cards::FR53))
+                    .is_some_and(|c| c.blanks(card, hand, Cards::FR53))
             }
             _ => false
         }
@@ -1326,7 +1386,7 @@ impl Card {
             Cards::FR53 => {
                 hand.cards.iter()
                     .find(|c| c.name == self.name && c.id != self.id)
-                    .map_or(false, |c| c.blanked_if(hand))
+                    .is_some_and(|c| c.blanked_if(hand))
             }
             _ => false
         }
@@ -1456,11 +1516,11 @@ impl Actions {
 impl Display for Actions {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Actions::FR09(card) => write!(f, "FR09:{}", card.to_string()),
-            Actions::FR49(card, suit) => write!(f, "FR09:{}:{}", card.to_string(), suit.to_string()),
-            Actions::FR51(card) => write!(f, "FR51:{}", card.to_string()),
-            Actions::FR52(card) => write!(f, "FR52:{}", card.to_string()),
-            Actions::FR53(card) => write!(f, "FR53:{}", card.to_string()),
+            Actions::FR09(card) => write!(f, "FR09:{card}"),
+            Actions::FR49(card, suit) => write!(f, "FR09:{card}:{suit}"),
+            Actions::FR51(card) => write!(f, "FR51:{card}"),
+            Actions::FR52(card) => write!(f, "FR52:{card}"),
+            Actions::FR53(card) => write!(f, "FR53:{card}"),
         }
     }
 }
@@ -1483,24 +1543,23 @@ pub struct Hand {
 
 impl Hand {
     pub fn parse(cards: Vec<&str>) -> Hand {
-        Hand::new(&cards.into_iter().map(|c| Cards::from(c)).collect())
+        Hand::new(&cards.into_iter().map(Cards::from).collect::<Vec<Cards>>())
     }
 
-    pub fn new(cards: &Vec<Cards>) -> Hand {
+    pub fn new(cards: &[Cards]) -> Hand {
         Hand {
             cards: cards.iter().map(|c| get_card_by_id(*c)).collect()
         }
     }
 
     fn contains(&self, name: &'static str, allow_blanked: bool) -> bool {
-        (&self.cards)
-            .into_iter()
-            .find(|card| (allow_blanked || !card.blanked) && card.name == name)
-            .is_some()
+        self.cards
+            .iter()
+            .any(|card| (allow_blanked || !card.blanked) && card.name == name)
     }
 
     fn contains_suit(&self, suit: Suits) -> bool {
-        self.non_blanked_cards().into_iter().find(|card| card.suit == suit).is_some()
+        self.non_blanked_cards().into_iter().any(|card| card.suit == suit)
     }
 
     fn count_suit(&self, suit: Suits) -> i32 {
@@ -1512,7 +1571,7 @@ impl Hand {
     }
 
     fn non_blanked_cards(&self) -> Vec<&Card> {
-        self.cards.iter().filter(|card| !card.blanked).map(|card| card).collect()
+        self.cards.iter().filter(|card| !card.blanked).collect()
     }
 
     fn is_army_cleared_from_penalty(&self, card: &Card) -> bool {
@@ -1526,8 +1585,8 @@ impl Hand {
         self
     }
 
-    pub fn validate(&self, actions: &Vec<Actions>) -> Result<(), Vec<&'static str>> {
-        let mut errors: Vec<&'static str> = actions.into_iter().filter_map(|a| match a {
+    pub fn validate(&self, actions: &[Actions]) -> Result<(), Vec<&'static str>> {
+        let mut errors: Vec<&'static str> = actions.iter().filter_map(|a| match a {
             Actions::FR09(card) => if [Suits::Flame, Suits::Flame].contains(&get_card_by_id(*card).suit) {
                 None
             } else {
@@ -1571,29 +1630,30 @@ impl Hand {
 
     fn perform_card_actions(&mut self, actions: Vec<Actions>) -> &mut Hand {
         ACTION_ORDER.into_iter()
-            .filter_map(|action_card| actions.iter().find(|a| action_card == a.to_card())
-                .and_then(|action| Option::Some((action_card, action))))
+            .filter_map(|action_card| actions.iter()
+                .find(|a| action_card == a.to_card())
+                .map(|action| (action_card, action)))
             .for_each(|action| match action.1 {
                 Actions::FR09(id) => {
-                    if let Some(card) = (&mut self.cards).into_iter().find(|c| c.id == *id) {
+                    if let Some(card) = self.cards.iter_mut().find(|c| c.id == *id) {
                         card.penalty = false;
                     }
                 },
                 Actions::FR49(id, suit) => {
-                    if let Some(card) = (&mut self.cards).into_iter().find(|c| c.id == *id) {
+                    if let Some(card) = self.cards.iter_mut().find(|c| c.id == *id) {
                         card.suit = *suit;
                     }
                 },
                 Actions::FR51(id) |
                 Actions::FR52(id) => {
-                    if let Some(card) = (&mut self.cards).into_iter().find(|c| c.id == action.0) {
+                    if let Some(card) = self.cards.iter_mut().find(|c| c.id == action.0) {
                         let copy_card = get_card_by_id(*id);
                         card.name = copy_card.name;
                         card.suit = copy_card.suit;
                     }
                 },
                 Actions::FR53(id) => {
-                    if let Some(card) = (&mut self.cards).into_iter().find(|c| c.id == action.0) {
+                    if let Some(card) = self.cards.iter_mut().find(|c| c.id == action.0) {
                         let copy_card = get_card_by_id(*id);
                         card.name = copy_card.name;
                         card.suit = copy_card.suit;
@@ -1712,14 +1772,12 @@ impl Hand {
 
         let rel_suits = self.cards.iter()
             .fold(HashSet::new(), |v, c| {
-                v.union(&HashSet::from_iter(c.related_suits().iter().map(|s| *s)))
-                    .map(|s| *s)
+                v.union(&HashSet::from_iter(c.related_suits().iter().copied())).copied()
                     .collect()
             });
         let rel_cards = self.cards.iter()
             .fold(HashSet::new(), |v, c| {
-                v.union(&HashSet::from_iter(c.related_cards().iter().map(|s| *s)))
-                    .map(|s| *s)
+                v.union(&HashSet::from_iter(c.related_cards().iter().copied())).copied()
                     .collect()
             });
 
@@ -1759,13 +1817,10 @@ impl Hand {
             };
 
             let action = possibilities.into_iter()
-                .map(|a| (Some(a), self.clone().score(vec![a.clone()]).0))
+                .map(|a| (Some(a), self.clone().score(vec![a]).0))
                 .fold((None, self.clone().score(vec![]).0), |a, b| if b.1 > a.1 { b } else { a });
 
-            match action.0 {
-                Some(a) => actions.push(a),
-                None => ()
-            }
+            if let Some(a) = action.0 { actions.push(a) }
         }
 
         actions
