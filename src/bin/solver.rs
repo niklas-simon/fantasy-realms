@@ -63,11 +63,11 @@ impl Node {
     }
 }
 
-fn get_node(out: &File, addr: usize, hand: &Vec<Cards>, is_necro: bool, progress: &Arc<Mutex<u64>>, i: u8) -> Result<(usize, usize, Node), String> {
+fn get_node(out: &File, addr: usize, hand: &[Cards], is_necro: bool, progress: &Arc<Mutex<u64>>, i: u8) -> Result<(usize, usize, Node), String> {
     let card = Cards::try_from(i)?;
     let hand_clone = [
-        hand.clone(),
-        vec![card]
+        hand,
+        &[card]
     ].concat();
     let mut curr_addr = addr;
     let node = if hand_clone.len() < HAND_SIZE {
@@ -105,7 +105,7 @@ fn get_node(out: &File, addr: usize, hand: &Vec<Cards>, is_necro: bool, progress
     Ok::<(usize, usize, Node), String>((curr_addr, node_addr, node))
 }
 
-fn get_next(out: &File, start: u8, start_addr: usize, hand: &Vec<Cards>, is_necro: bool, progress: &Arc<Mutex<u64>>) -> Result<(Vec<(usize, Node)>, usize), String> {
+fn get_next(out: &File, start: u8, start_addr: usize, hand: &[Cards], is_necro: bool, progress: &Arc<Mutex<u64>>) -> Result<(Vec<(usize, Node)>, usize), String> {
     let end = (ALL_CARDS.len() - HAND_SIZE + hand.len()) as u8;
     let mut curr_addr = start_addr;
     Ok(((start..end).map(|i| {
@@ -124,8 +124,8 @@ pub fn build_tree(out: &File, progress: &Arc<Mutex<u64>>) -> Result<(), String> 
         next: (0..ALL_CARDS.len()).collect()
     }.len_bytes();
 
-    let mut hand: Vec<Cards> = vec![];
-    let root = Node::new(None, get_next(out, 0, addr as usize, &mut hand, false, &progress)?.0);
+    let hand: Vec<Cards> = vec![];
+    let root = Node::new(None, get_next(out, 0, addr as usize, &hand, false, progress)?.0);
 
     out.write_offset(&root.as_bytes(), 0).map_err(|e| e.to_string())?;
 
@@ -146,7 +146,7 @@ fn main() -> Result<(), String> {
             .unwrap()
             .with_key("eta", |state: &ProgressState, w: &mut dyn Write| {
                 write!(w, "{:.0}m", state.eta().as_secs_f32() / 60.0)
-                    .unwrap_or_else(|e| eprintln!("error writing progress bar: {}", e.to_string()));
+                    .unwrap_or_else(|e| eprintln!("error writing progress bar: {e}"));
             })
             .progress_chars("#>-"));
         pb.set_draw_target(ProgressDrawTarget::stdout());
@@ -159,7 +159,7 @@ fn main() -> Result<(), String> {
                         break;
                     }
                 },
-                Err(e) => eprintln!("error in I/O thread: {}", e.to_string())
+                Err(e) => eprintln!("error in I/O thread: {e}")
             }
             thread::sleep(Duration::from_millis(50));
         }

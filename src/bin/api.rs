@@ -52,24 +52,24 @@ fn index() -> &'static str {
 
 #[get("/score?<hand>")]
 fn get_score(hand: &str) -> Result<Json<ScoreResponse>, Json<ErrorResponse>> {
-    let parts: Vec<&str> = hand.split(' ').filter(|s| s.len() > 0).collect();
-    if parts.len() < 1 {
+    let parts: Vec<&str> = hand.split(' ').filter(|s| !s.is_empty()).collect();
+    if parts.is_empty() {
         return Result::Err(Json(ErrorResponse { errors: vec!["there must be a hand"] }));
     }
     let card_ids: Vec<&str> = parts[0].split(',').collect();
     let mut hand = Hand::parse(card_ids);
     let mut actions: Vec<Actions> = vec![];
     if parts.len() == 2 {
-        actions = parts[1].split(',').into_iter().map(|action| Actions::from(action)).collect();
+        actions = parts[1].split(',').map(Actions::from).collect();
     }
     if let Err(errors) = hand.validate(&actions) {
         return Result::Err(Json(ErrorResponse { errors }));
     }
     let score = hand.score(actions);
-    return Result::Ok(Json(ScoreResponse {
+    Result::Ok(Json(ScoreResponse {
         score: score.0,
         cards: score.1
-    }));
+    }))
 }
 
 #[get("/tests")]
@@ -98,9 +98,9 @@ fn get_combinations(start: Option<&str>, max: Option<usize>) -> Result<Json<Comb
         Err(Json(ErrorResponse {errors: vec!["start must be an array of numbers between 0 and 52 seperated by ','"]}))
     } else {
         let mut initial: [i32;7] = [0, 0, 0, 0, 0, 0, 0];
-        for i in 0..7 {
-            initial[i] = parsed[i];
-        }
+
+        initial.copy_from_slice(&parsed[..7]);
+        
         Ok(Json(CombinationsResponse::new(&combinations::combinations(&initial, max.unwrap_or(100)), max)))
     }
 }
