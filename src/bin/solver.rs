@@ -5,16 +5,32 @@ Pro Karte: len, id, min, max, avg score, positions of next cards
 */
 
 use core::f32;
-use std::{fmt::Write, fs::File, sync::{Arc, Mutex}, thread, time::Duration, vec};
+use std::{fmt::Write, fs::File, sync::{atomic::{AtomicU64, AtomicUsize, Ordering}, Arc}, thread, time::Duration, vec};
 
 use factorial::Factorial;
 use fantasy_realms::deck::{Cards, Hand, ALL_CARDS};
 use file_offset::FileExt;
 use indicatif::{ProgressBar, ProgressDrawTarget, ProgressState, ProgressStyle};
 use num_bigint::BigUint;
+use tokio::sync::Mutex;
 
 const COMBINATIONS_FILE: &str = "combinations.db";
 const HAND_SIZE: usize = 7;
+
+#[derive(Clone)]
+struct Context {
+    out: Arc<Mutex<File>>,
+    addr: Arc<AtomicUsize>,
+    progress: Arc<AtomicU64>
+}
+
+struct StackItem {
+    hand: Vec<Cards>,
+    is_necro: bool,
+    index: u8
+}
+
+type Stack = Vec<StackItem>;
 
 pub struct Node {
     id: Option<Cards>,
@@ -63,59 +79,61 @@ impl Node {
     }
 }
 
-fn get_node(out: &File, addr: usize, hand: &[Cards], is_necro: bool, progress: &Arc<Mutex<u64>>, i: u8) -> Result<(usize, usize, Node), String> {
+async fn get_node(ctx: Context, hand: &[Cards], is_necro: bool, i: u8) -> Result<(usize, Node), String> {
     let card = Cards::try_from(i)?;
     let hand_clone = [
         hand,
         &[card]
     ].concat();
-    let mut curr_addr = addr;
     let node = if hand_clone.len() < HAND_SIZE {
-        let (next, new_addr) = get_next(out, i + 1, curr_addr, &hand_clone, is_necro || card == Cards::FR28, progress)?;
-        curr_addr = new_addr;
+        let next = get_next(ctx.clone(), i + 1, &hand_clone, is_necro || card == Cards::FR28).await?;
         Node::new(Some(card), next)
     } else if is_necro && hand_clone.len() <= HAND_SIZE {
         // Necromancer present -> choose from all
-        let next = (0..ALL_CARDS.len() as u8)
+        let next_res = (0..ALL_CARDS.len() as u8)
             .map(|i| Cards::try_from(i).map(|c| (i, c)))
-            .collect::<Result<Vec<_>, String>>()
-            .and_then(|next| {
-                next.iter()
-                    .filter(|(_, c)| !hand_clone.contains(c))
-                    .map(|(i, c)| {
-                        get_node(out, curr_addr, &[hand_clone.clone(), vec![*c]].concat(), is_necro, progress, *i)
-                    })
-                    .collect::<Result<Vec<_>, String>>()
-            })?;
-        curr_addr = next.last().map(|(addr, _, _)| *addr).unwrap_or(curr_addr);
-        Node::new(Some(card), next.into_iter().map(|(_, node_addr, node)| (node_addr, node)).collect::<Vec<_>>())
+            .collect::<Result<Vec<_>, String>>()?;
+
+        let next = futures::future::try_join_all(next_res.iter()
+            .filter(|(_, c)| !hand_clone.contains(c))
+            .map(|(i, c)| {
+                let ctx = ctx.clone();
+                let hand_clone = hand_clone.clone();
+                async move {
+                    get_node(ctx, &[hand_clone, vec![*c]].concat(), is_necro, *i).await
+                }
+            })).await?;
+        Node::new(Some(card), next)
     } else {
         // leaf
         let mut final_hand = Hand::new(&hand_clone);
         let actions = final_hand.suggest_actions();
         let (score, _details) = final_hand.score(actions);
 
-        let mut p = progress.lock().map_err(|e| e.to_string())?;
-        *p += 1u64;
+        ctx.progress.fetch_add(1, Ordering::Relaxed);
 
         Node::new_leaf(card, score as f32)
     };
-    let node_addr = curr_addr;
-    curr_addr += out.write_offset(&node.as_bytes(), curr_addr as u64).map_err(|e| e.to_string())?;
-    Ok::<(usize, usize, Node), String>((curr_addr, node_addr, node))
+
+    let bytes = node.as_bytes();
+    let curr_addr = ctx.addr.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| Some(v + bytes.len())).unwrap();
+    
+    ctx.out.lock().await.write_offset(&bytes, curr_addr as u64).map_err(|e| e.to_string())?;
+    Ok::<(usize, Node), String>((curr_addr, node))
 }
 
-fn get_next(out: &File, start: u8, start_addr: usize, hand: &[Cards], is_necro: bool, progress: &Arc<Mutex<u64>>) -> Result<(Vec<(usize, Node)>, usize), String> {
+async fn get_next(ctx: Context, start: u8, hand: &[Cards], is_necro: bool) -> Result<Vec<(usize, Node)>, String> {
     let end = (ALL_CARDS.len() - HAND_SIZE + hand.len()) as u8;
-    let mut curr_addr = start_addr;
-    Ok(((start..end).map(|i| {
-        let node = get_node(out, curr_addr, hand, is_necro, progress, i);
-        curr_addr = *node.as_ref().map(|(addr, _, _)| addr).unwrap_or(&curr_addr);
-        node.map(|(_, node_addr, node)| (node_addr, node))
-    }).collect::<Result<Vec<_>, String>>()?, curr_addr))
+
+    futures::future::try_join_all((start..end).map(|i| {
+        let ctx = ctx.clone();
+        async move {
+            get_node(ctx, hand, is_necro, i).await
+        }
+    })).await
 }
 
-pub fn build_tree(out: &File, progress: &Arc<Mutex<u64>>) -> Result<(), String> {
+async fn build_tree(out: File, progress: Arc<AtomicU64>) -> Result<(), String> {
     let addr = Node {
         id: None,
         avg: 0.0,
@@ -123,17 +141,23 @@ pub fn build_tree(out: &File, progress: &Arc<Mutex<u64>>) -> Result<(), String> 
         min: 0.0,
         next: (0..ALL_CARDS.len()).collect()
     }.len_bytes();
+    let ctx = Context {
+        out: Arc::new(Mutex::new(out)),
+        progress,
+        addr: Arc::new(AtomicUsize::new(addr as usize))
+    };
 
     let hand: Vec<Cards> = vec![];
-    let root = Node::new(None, get_next(out, 0, addr as usize, &hand, false, progress)?.0);
+    let root = Node::new(None, get_next(ctx.clone(), 0, &hand, false).await?);
 
-    out.write_offset(&root.as_bytes(), 0).map_err(|e| e.to_string())?;
+    ctx.out.lock().await.write_offset(&root.as_bytes(), 0).map_err(|e| e.to_string())?;
 
     Ok::<(), String>(())
 }
 
-fn main() -> Result<(), String> {
-    let progress_value = Arc::new(Mutex::new(1u64));
+#[tokio::main]
+async fn main() -> Result<(), String> {
+    let progress_value = Arc::new(AtomicU64::new(1));
     let show_progress_value = progress_value.clone();
 
     let progress_thread = thread::spawn(move || {
@@ -151,25 +175,24 @@ fn main() -> Result<(), String> {
             .progress_chars("#>-"));
         pb.set_draw_target(ProgressDrawTarget::stdout());
         loop {
-            match show_progress_value.lock() {
-                Ok(value) => {
-                    pb.set_position(*value);
-                    if *value == 0u64 {
-                        pb.finish_with_message("done");
-                        break;
-                    }
-                },
-                Err(e) => eprintln!("error in I/O thread: {e}")
+            let value = show_progress_value.load(Ordering::Relaxed);
+
+            pb.set_position(value);
+
+            if value == 0u64 {
+                pb.finish_with_message("done");
+                break;
             }
+
             thread::sleep(Duration::from_millis(50));
         }
     });
 
     let file = File::create(COMBINATIONS_FILE).map_err(|e| e.to_string()).map_err(|e| e.to_string())?;
    
-    build_tree(&file, &progress_value)?;
+    build_tree(file, progress_value.clone()).await?;
     
-    *progress_value.lock().map_err(|e| e.to_string())? = 0;
+    progress_value.store(0, Ordering::Relaxed);
     progress_thread.join()
         .map_err(|_| String::from("error joining progress thread"))
 }
