@@ -264,7 +264,6 @@ dependencies = [
  "num-bigint",
  "rocket",
  "serde",
- "tokio",
 ]
 
 [[package]]
